@@ -1,226 +1,193 @@
 # jaxrens_active_learning
 
-The **composition root** for jaxrens active-learning projects. It ties
-together the layered packages and owns all application-specific glue:
+The **composition root** for active-learning (AL) projects built on
+[jaxrens](https://github.com/nunglert/jaxrens) nested sampling. It is the one
+place that wires three otherwise independent packages together:
 
 ```
-jaxrens_active_learning   ← this repo: the jaxrens NS Sampler + wiring + panels + dashboard
-  ├──▶ remote_handler     orchestration loop, Sampler/Evaluator/Trainer ABCs,
-  │                       concrete evaluators (VASP/ORCA) and trainers (MACE/NeuralIL)
-  ├──▶ alviz              dashboard engine + generic, reusable panels
-  └──▶ jaxrens            the nested-sampling method (runs on the cluster)
+jaxrens_active_learning   ← this repo: NS sampler, wiring, project panels, CLI
+  ├──▶ remote_handler     AL loop, Sampler/Selector/Evaluator/Trainer stages,
+  │                       VASP/ORCA evaluators, MACE/NeuralIL trainers, SLURM
+  ├──▶ alviz              dashboard engine + generic panels
+  └──▶ jaxrens            nested sampling (runs on the cluster)
 ```
 
-No package depends on another except this one, which depends on all of them.
-`alviz` and `remote_handler` never know about each other — this repo is the
-only place that bridges them. The concrete **nested-sampling Sampler lives
-here** (`jaxrens_al.run.sampler`), implementing `remote_handler`'s `Sampler`
-interface for `jaxrens` — it does *not* use `remote_handler`'s own deprecated
-`NSTrajectorySampler`.
+`alviz` and `remote_handler` never import each other. The dashboard reads a
+run's *output files* (`AL_progress.json` + the `calchome` tree) and never
+imports `remote_handler`, so you can render a dashboard without installing
+the run side.
 
-## What lives here
+## Layout
 
-- `jaxrens_al.run.sampler` — `JaxrensNSSampler`, the native nested-sampling
-  `Sampler`. Per AL iteration it injects the freshly trained model into a
-  `jaxrens` YAML config (`backend.checkpoint_path`), runs `jaxrens run` on the
-  cluster via a `remote_handler` `SingleScriptTask`, and reads the resulting
-  `<prefix>.traj.extxyz` trajectories. Needs the `[run]` extra.
-- `jaxrens_al.template_dir()` — directory of the shipped SLURM body template
-  `body_jaxrens.sh.j2` (the `jaxrens run` job body). Copy it into your
-  `REMOTE_HANDLER_SLURM_TEMPLATES` dir alongside your cluster header.
-- `jaxrens_al.dashboard.run_layout` — reads a remote_handler run's artifacts
-  (`AL_progress.json` + the `calchome` tree). **Reads files only; does not
-  import remote_handler** — the dashboard is coupled to the orchestrator's
-  output *format*, not its code.
-- `jaxrens_al.dashboard.build_dashboard(calchome)` — assembles an alviz
-  dashboard for a run. Panels are registered **only when their inputs exist**,
-  so a fresh/stub run yields a small board and a full run a richer one; the
-  grid auto-sizes.
-- `jaxrens_al.dashboard.panels` — project panels. Each takes an alviz skeleton (an
-  abstract `ParityPanel`/`HeatmapPanel`, or the base `Entry`) and equips it
-  with computation that reads the run's artifacts. Generic `Extxyz*` readers
-  belong in `alviz`. Current panels:
-  - `DatasetGrowthPanel` — training-set size per iteration (`AL_progress`).
-  - `NSSampledEnergyPanel` — per-iteration `ns_energy` distribution of the
-    jaxrens-sampled configs. **Opt-in** (`add: [{type: sampled_ns_energy}]`):
-    only the cross-iteration view is informative, so it is not a default.
-  - `QuestsPCAPanel` — QUESTS descriptor PCA map of one iteration's NS
-    candidates, highlighting the resampled ones (`quests_pca.json`).
-  - `ResampledGridPanel` — the resampled configs scattered on a (NS
-    iteration, replica/`run_id`) grid (`resampled_provenance.json`).
-  - `MoveAcceptancePanel` — per-move MCMC acceptance rate vs NS iteration,
-    from jaxrens' `<prefix>.acc_rates.h5` (read via its own reader).
-  - `RESwapAcceptancePanel` — inter-replica-exchange swap acceptance per
-    replica pair vs iteration, from jaxrens' `<prefix>.re_stats.h5`.
-  - `AtomicEnvsPanel` — per-atom QUESTS-descriptor PCA of an iteration's
-    sampled configs, coloured by species (quests + scikit-learn PCA).
-  - `EquationOfStatePanel` — multi-phase EOS (3 sub-panels: E(V), H(P),
-    ΔH(P)) with Birch-Murnaghan fits, comparing the iteration's model
-    (jaxrens backend) against DFT `REF_energy`; one reference scan per phase.
-  - `NeuralILParityPanel` (← `ParityPanel`) — energy/force parity from the
-    trainer's `save_data` `.npz` bundles.
-  - `NeuralILTrainingCurve` — validation E/F RMSE vs epoch, parsed from the
-    trainer's `error_*.txt`.
-  - `NSThermodynamicsHeatmap` (← `HeatmapPanel`) — heat capacity / mean
-    volume vs temperature, via `jaxrens.postprocess.Monitor` on the NS
-    `.energies` + `.final.checkpoint.h5` (NumPy postprocess — no JAX needed
-    to build the dashboard).
-- `jaxrens_al.run.reference_db` — builds a **starting/reference structure
-  database** for iteration zero: fetch a system's experimentally observed
-  phases from the Materials Project (`fetch_mp_structures` — an element
-  `"Si"`, a formula `"SiO2"` or a chemical system `"Si-O"`; `fetch_mp_elemental`
-  is the elemental special case), expand each into a cloud of rattled,
-  volume-scaled supercells (`rattle_atoms`), and write an `extxyz`
-  (`build_reference_database`, or the `jaxrens-al refdb` CLI). The
-  Materials Project query needs the `[refdb]` extra (`mp_api` + `pymatgen`);
-  the rattling half is pure numpy + ase.
-- `examples/run_al.py` — concrete wiring of the AL loop (jaxrens sampler +
-  VASP evaluator + NeuralIL trainer + dashboard); needs the `[run]` extra + a
-  configured cluster. Run it with `STUB = True` first to exercise the wiring
-  with no cluster. `examples/inputs/ns.yaml` is the base jaxrens NS config.
+```
+src/jaxrens_al/
+├── cli.py, cli_args.py, keys.py   entry points + shared argparse/config helpers
+├── dashboard/   base install (alviz + ase): read a run, render PDFs
+│   ├── run_layout.py              parses AL_progress.json + calchome/<i>/...
+│   ├── panel_specs.py, sections.py, section_dashboards.py
+│   └── panels/                    project panels (each self-registers)
+└── run/         [run] extra (remote_handler + jaxrens): produce a run
+    ├── sampler.py                 JaxrensNSSampler
+    ├── reference_db.py            Materials Project starting databases
+    ├── processing_resolver.py     runs trajectory annotation for panels
+    ├── dashboard_hook.py          auto-render dashboards during a run
+    ├── processors/                cluster-side trajectory processors
+    └── templates/                 body_jaxrens.sh.j2 (SLURM job body)
+```
 
 ## Install
 
-The sibling dependencies are pinned in `pyproject.toml` as public **HTTPS**
-git URLs, so `pip` installs them with no SSH key or token:
+Dependencies are pinned to public HTTPS git URLs in `pyproject.toml`:
 
-| dep | host | extra |
-|-----|------|-------|
-| `alviz` | GitHub (`nunglert/alviz`) | base |
-| `remote_handler` | GitHub (`nunglert/remote_handler`) | `[run]` |
-| `jaxrens` | GitHub (`nunglert/jaxrens`) | `[run]` |
-
-An extra `[refdb]` (`mp_api` + `pymatgen`) is needed only to fetch starting
-structures from the Materials Project via `jaxrens_al.run.reference_db`.
-
-**Normal install**:
-```bash
-pip install -e ".[run,dev,refdb]"
-```
-This pulls `alviz@main` (etc.) from GitHub, so it reflects what's **pushed**.
-If you have unpushed work in a sibling, use the editable sibling for it
-(next).
-
-**Local dev (editable siblings)**: to work against unpushed or local changes
-in the siblings (or offline), install the checkouts editable and then this
-project with `--no-deps`, so pip doesn't fetch the URLs at all:
-```bash
-pip install -e ../alviz
-pip install -e ../remote_handler        # only for the [run] extra
-pip install -e ../jaxrens               # only for the [run] extra
-pip install -e ".[dev]" --no-deps       # this project (deps already present)
-```
-
-## Command-line interface
-
-Everything is under one console script, `jaxrens-al` (also `python -m
-jaxrens_al`), which dispatches subcommands:
+| extra     | adds                                             | needed for                         |
+|-----------|--------------------------------------------------|------------------------------------|
+| *(base)*  | `alviz`, `ase`, `scikit-learn`, `pyyaml`         | dashboards                         |
+| `[run]`   | `remote_handler`, `jaxrens`, `torch-sim`, `spglib` | running AL loops, annotation jobs  |
+| `[refdb]` | `mp_api`, `pymatgen`                             | fetching structures from MP        |
+| `[dev]`   | `pytest`, `pytest-cov`, `pre-commit`             | development                        |
+| `[all]`   | all of the above                                 |                                    |
 
 ```bash
-jaxrens-al --version                 # installed version (setuptools-scm, from the git tag)
-jaxrens-al dashboard path/to/calchome   # build a run dashboard (see "Visualize a run")
-jaxrens-al refdb Si si_start.extxyz     # build a starting database (see below)
+pip install -e ".[all]"
 ```
 
-The version is derived from the git tag by **setuptools-scm** (mirroring
-`jaxrens`): `pyproject.toml` declares `dynamic = ["version"]`, so a tagged
-release (`git tag vX.Y.Z`) becomes the version and untagged checkouts report a
-`0.1.devN+g<hash>` development version. It refreshes on reinstall. Notable
-changes per version are tracked in [`CHANGELOG.md`](CHANGELOG.md).
+The version comes from the git tag via setuptools-scm (`jaxrens-al
+--version`); it only updates on reinstall. Changes are tracked in
+[`CHANGELOG.md`](CHANGELOG.md).
 
-## Build a starting database
+## Workflow
 
-Before the first AL iteration you need seed structures. `reference_db` turns a
-*system* into a rattled, volume-scaled `extxyz` drawn from its Materials Project
-phases (needs the `[refdb]` extra and an `MP_API_KEY`). The system is an
-**element** (`Si` — all pure-Si polymorphs), a **formula** (`SiO2` — every
-polymorph of that stoichiometry) or a **chemical system** (`Si-O` — every Si-O
-compound; `--include-subsystems` adds the end members, since a bare chemsys
-matches materials of *exactly* those elements):
+### 1. Build a starting database
+
+Seed structures for iteration zero, drawn from a system's Materials Project
+phases and expanded into rattled, volume-scaled supercells. Needs `[refdb]`
+and `MP_API_KEY`. The system can be an element (`Si`), a formula (`SiO2`) or
+a chemical system (`Si-O`; add `--include-subsystems` to also get the end
+members).
 
 ```bash
 export MP_API_KEY=...
 jaxrens-al refdb Si si_start.extxyz --target-cutoff 3 \
     --rattle-strengths 0.0 0.2 --n-vol 20 --vol-min 0.9 --vol-max 1.1
 
-# A compound system: keep it to near-hull, DFT-sized, composition-balanced
-# phases -- a binary holds hundreds of polymorphs where an element holds a
-# handful, and the rattle grid multiplies every one of them.
+# Compound systems have many more polymorphs, so filter them:
 jaxrens-al refdb Li-Fe-O lfo_start.extxyz --include-subsystems \
     --max-e-above-hull 0.05 --max-sites 20 --max-per-composition 3
 ```
 
-or programmatically:
+Programmatic use: `jaxrens_al.run.reference_db.build_reference_database`.
+`examples/reference_db/build_reference_db.py` builds a DFT-labelled
+reference set (per-phase EoS scans + a rattled pool) for the `eos` and
+`atomic_envs` panels.
 
-```python
-from jaxrens_al.run.reference_db import build_reference_database
+### 2. Run an AL loop
 
-configs = build_reference_database(
-    "Si", target_cutoff=3.0, output="si_start.extxyz"
-)
-configs = build_reference_database(
-    "SiO2",                    # or "Si-O" / ["Si", "O"] for the whole system
-    target_cutoff=3.0,
-    max_e_above_hull=0.05,     # eV/atom above the convex hull
-    max_sites=20,              # DFT-cost guard (per unit cell)
-    max_per_composition=3,     # polymorphs per stoichiometry
-    output="sio2_start.extxyz",
-)
-```
+`JaxrensNSSampler` (`jaxrens_al.run.sampler`) implements `remote_handler`'s
+`Sampler`. Each iteration it writes the latest trained model into the jaxrens
+YAML (`backend.checkpoint_path`), runs `jaxrens run` on the cluster and
+returns every NS dead point. It does no selection itself. Picking
+candidates is a separate selector stage in `remote_handler`'s
+`StagedActiveLearningHandler` (`UniformSelector`, `QUESTSSelector`,
+`UncertaintySelector`, ...). You can ramp NS settings per iteration with a
+`remote_handler.Schedule` that returns dotted jaxrens keys
+(`{"run.n_live": 400}`).
 
-Every fetched structure carries `mp_id`, `spacegroup`, `formula`,
-`e_above_hull` and `is_stable` in its `info`, and the set is ordered
-most-stable-first (so a `max_structures` cut keeps the relevant phases).
+Examples (run them with `STUB = True` first, which needs no cluster):
 
-## Visualize a run
+| example                                       | what it shows                                                                       |
+|-----------------------------------------------|-------------------------------------------------------------------------------------|
+| `examples/simple_al/run_al.py`                | single phase: NS → uniform selector → VASP → NeuralIL                               |
+| `examples/two_stage_al/run_al.py`             | MACE-foundation bootstrap with QUESTS diversity, then a NeuralIL ensemble with uncertainty selection |
+| `examples/paper_example1_Si_RENS/`            | Si 1–16 GPa: foundation bootstrap, then committee-uncertainty NeuralIL AL           |
 
-Plotting is decoupled from running the loop: `run_al.py` only produces the
-`calchome` run dir, and a standalone CLI turns it into a PDF (re-runnable, like
-the legacy `al_dashboard.py`).
+The run side needs `REMOTE_HANDLER_CONFIG_DIR` (SSH/cluster config) and
+`REMOTE_HANDLER_SLURM_TEMPLATES`, a directory holding your cluster header
+together with `body_jaxrens.sh.j2` (find it with `jaxrens_al.template_dir()`).
 
-The dashboard is **multipage — one page per AL iteration**, each page carrying
-the same panel layout (parity, sampled-energy, evaluated E/V, NS
-thermodynamics) computed on *that iteration's* artifacts, so the result reads as
-a flip-book of the run. Each iteration is also written on its own under
-`calchome/plots/Iteration<i>.pdf`, then stitched into the combined output via
-`alviz.merge_pdfs` (pypdf). A panel appears on a page only when its inputs exist
-for that iteration, so early iterations get a smaller page.
+### 3. Visualize a run
 
 ```bash
-jaxrens-al dashboard path/to/calchome              # -> calchome/dashboard.pdf (+ plots/Iteration*.pdf)
-jaxrens-al dashboard path/to/calchome -o out.pdf --force
-jaxrens-al dashboard path/to/calchome --dry-run    # report per-iteration panel layout only
-jaxrens-al dashboard path/to/calchome --only sampled_energy_volume neuralil_parity   # subset of panels
-jaxrens-al dashboard path/to/calchome --exclude dataset_growth                   # all but these
+jaxrens-al dashboard calchome                  # -> calchome/dashboard.pdf + plots/Iteration*.pdf
+jaxrens-al dashboard calchome --dry-run        # show the panel layout per iteration
+jaxrens-al dashboard calchome --iterations -1  # last recorded iteration only -> dashboard_it<i>.pdf
+jaxrens-al dashboard calchome --only sampled_energy_volume neuralil_parity
+jaxrens-al dashboard calchome --sections       # + raw NS/DFT/training pages for every iteration dir
+jaxrens-al dashboard calchome --recompute      # invalidate panel caches (--force only replots)
 ```
 
-From a checkout without installing, the thin wrapper is equivalent:
-`python scripts/al_dashboard.py path/to/calchome`. A single iteration's page is
-also available programmatically:
+The dashboard has one page per AL iteration. A panel only appears when its
+inputs exist, so early or partial runs, including crashed ones, still render.
+Both the staged and the classic `AL_progress.json` schemas are supported, and
+the NS file prefix is detected automatically (override with `--prefix`).
 
-```python
-from jaxrens_al.dashboard import build_iteration_dashboard
-
-board = build_iteration_dashboard("path/to/calchome", 3, datapath="some/dir")
-board.savefig("iteration3.pdf")
-```
-
-(The cross-iteration *summary* board — dataset growth etc. on one page — is
-still available as `jaxrens_al.build_dashboard(calchome)`.)
-
-## Test
-
-The dashboard side is fully testable without a cluster. The suite mirrors the
-code's layers — `test_run_layout.py` (artifact reading), `test_panels.py` (each
-panel's `compute_data`), `test_dashboard.py` (assembly/selection/layout),
-`test_cli.py` (CLI + multipage merge), `test_sampler.py` (the run-side sampler).
-All synthetic run dirs come from one `make_calchome` factory in `conftest.py`.
+Raw artifact directories can be rendered without an `AL_progress.json`:
 
 ```bash
-pytest                 # everything installed here runs
-pytest -m local        # dashboard side only (alviz + ase + pypdf; no producer)
-pytest -m integration  # run-side sampler (needs remote_handler)
+jaxrens-al dashboard ns       path/to/ns_sampler/results/output
+jaxrens-al dashboard dft      path/to/evaluator_output/evaluator_it0_0.extxyz
+jaxrens-al dashboard training path/to/<i>/train/results
 ```
 
-Dashboard-side files are marked `local`; `test_sampler.py` is `integration` and
-also self-skips (via `importorskip`) when `remote_handler` is absent.
+The `scripts/{al,ns,dft,training}_dashboard.py` wrappers do the same from a
+checkout without installing.
+
+#### Configuration
+
+Each dashboard picks up a `dashboard.{yaml,yml,toml,json}` next to its input
+(or `--config PATH`). Explicit CLI flags override it, and unknown keys raise an
+error. To generate a commented starter file listing every option:
+
+```bash
+jaxrens-al dashboard init-config al -o calchome/dashboard.yaml   # or ns / dft / training
+```
+
+Panels have no CLI flags. You add, remove and tune them in the config:
+
+```yaml
+global: {prefix: mace_sn16, swap-pt: true}
+disable: [ns_thermodynamics]
+add:                                  # repeatable; unset fields inherit globals
+  - {type: steinhardt_expectation, r_cut: 3.5, l: 6}
+  - {type: rdf_expectation, cutoff: 6.0, reduction: coordination}
+  - {type: ns_thermodynamics, quantity: volume}
+  - {type: eos, references: [eos_ref/], target_cutoff: 6.0}
+  - {type: phase_grid}
+```
+
+Panels that need annotated trajectories (Steinhardt, RDF, phase grid) only
+declare that need. The CLI collects all of them and runs a single
+`remote_handler` processing job (`--cluster`, `--shard-size`, ...). The
+results are cached on disk, so re-rendering with the same panel set doesn't
+contact the cluster.
+
+To render dashboards automatically while a loop runs, pass
+`DashboardHook()` (`jaxrens_al.run.dashboard_hook`) as an
+`on_stage_complete` hook and add an `auto_dashboard:` block (at minimum
+`cluster:`) to the calchome's `dashboard.yaml`.
+
+#### Panels
+
+| default panels                                                               | opt-in (`add:`)                                             |
+|------------------------------------------------------------------------------|-------------------------------------------------------------|
+| `dataset_growth`, `sampled_energy_volume`, `sampling_parity`, `selection_map` | `eos` (multi-phase E(V) / H(P) / ΔH(P) vs DFT)             |
+| `quests_pca`, `resampled_grid`                                               | `steinhardt_expectation` (⟨q_l⟩(T, P) per replica)          |
+| `acceptance_rates`, `step_sizes`, `adaptation_acceptance`, `re_swap_rates`   | `rdf_expectation` (reduced ⟨g(r)⟩(T, P))                     |
+| `ns_energy_trace`, `ns_thermodynamics`                                       | `phase_grid` (relaxed space group of the most likely sample per (T, P)) |
+| `neuralil_parity`, `model_parity`, training curves                           | `atomic_envs`, `sampled_ns_energy`                           |
+
+`--dry-run` lists the exact names on a given run. To add a panel, register it
+in its own module under `dashboard/panels/` and, if it should be a default,
+add it to `panel_specs._DEFAULT_ORDER`.
+
+## Tests
+
+The dashboard side runs without a cluster. Synthetic run directories come from
+the `make_calchome` fixture in `test/conftest.py`.
+
+```bash
+pytest                 # everything installed
+pytest -m local        # dashboard side only
+pytest -m integration  # run side (self-skips without remote_handler/jaxrens)
+```
+
+Formatting: black + isort, line length 79 (pre-commit).

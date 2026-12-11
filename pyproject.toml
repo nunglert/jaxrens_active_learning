@@ -11,7 +11,7 @@ authors = [
     { name = "Nico Unglert", email = "nico.unglert@tuwien.ac.at" }
 ]
 description = "Composition root for jaxrens active-learning projects"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
@@ -31,8 +31,8 @@ readme = "README.md"
 
 [project.optional-dependencies]
 run = [
-    "remote_handler[dev,mace_freeze,quests,neuralil,steinhardt] @ git+https://github.com/nunglert/remote_handler.git@main",
-    "jaxrens[mace,neuralil,nequix,jaxmd] @ git+https://github.com/nunglert/jaxrens.git@main",
+    "remote_handler[dev,mace_freeze,quests,neuralil,steinhardt] @ git+https://github.com/nunglert/remote_handler.git@v0.9.0",
+    "jaxrens[mace,neuralil,nequix,jaxmd] @ git+https://github.com/nunglert/jaxrens.git@v0.8.0",
     # phase-grid relaxations (run/phase_grid.py, processors/torchsim_relax.py).
     # torch-sim 0.6 delegates its MACE wrapper to mace.calculators.mace_torchsim
     # (mace-torch >= 0.3.16); 0.5 carries its own, compatible with this env's mace.
