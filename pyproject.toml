@@ -31,7 +31,7 @@ readme = "README.md"
 
 [project.optional-dependencies]
 run = [
-    "remote_handler[dev,mace_freeze,quests,neuralil,steinhardt] @ git+https://github.com/nunglert/remote_handler.git@v0.9.0",
+    "remote_handler[dev,mace_freeze,quests,neuralil,steinhardt] @ git+https://github.com/Madsen-s-research-group/remote_handler.git@v0.9.0",
     "jaxrens[mace,neuralil,nequix,jaxmd] @ git+https://github.com/nunglert/jaxrens.git@v0.8.0",
     # phase-grid relaxations (run/phase_grid.py, processors/torchsim_relax.py).
     # torch-sim 0.6 delegates its MACE wrapper to mace.calculators.mace_torchsim
