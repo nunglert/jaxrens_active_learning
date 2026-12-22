@@ -78,3 +78,10 @@ markers = [
     "local: runs with no cluster/producer; always runnable",
     "integration: needs a live cluster or producer packages",
 ]
+
+[tool.uv]
+# Lock only (does not restrict pip installs): Linux, py3.12-3.13, matching
+# the sibling remote_handler lock (CUDA wheels).
+environments = [
+    "python_version >= '3.12' and python_version < '3.14' and sys_platform == 'linux'",
+]

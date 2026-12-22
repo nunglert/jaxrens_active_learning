@@ -1,0 +1,52 @@
+name: Refresh uv.lock
+
+# Weekly: upgrade uv.lock to the newest versions pyproject.toml allows
+# (including new commits on the git-sourced alviz / remote_handler / jaxrens
+# mains), smoke-test the result and open (or update) a PR with it.
+#
+# NOTE: PRs opened with the default GITHUB_TOKEN do not trigger other
+# workflows, so CI will not run on the PR by itself. Either set a
+# RELOCK_TOKEN secret (fine-grained PAT with contents + pull-requests write),
+# or close/reopen the PR to start CI. The repo setting "Allow GitHub Actions
+# to create and approve pull requests" must be enabled.
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  relock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - name: Upgrade lock
+        run: uv lock --upgrade
+      - name: Smoke-test upgraded lock
+        run: |
+          uv sync --frozen --extra all
+          uv run --frozen --no-sync python -c "
+          import jaxrens_al, remote_handler, jaxrens, alviz, torch_sim
+          from jaxrens_al.run.sampler import JaxrensNSSampler
+          "
+          uv run --frozen --no-sync pytest -q -p no:cacheprovider
+      - uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.RELOCK_TOKEN || secrets.GITHUB_TOKEN }}
+          branch: bot/relock
+          commit-message: Refresh uv.lock
+          title: Refresh uv.lock
+          body: Weekly `uv lock --upgrade`; the locked env passed the smoke tests.
+          add-paths: uv.lock
+          delete-branch: true

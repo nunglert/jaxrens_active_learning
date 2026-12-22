@@ -54,3 +54,31 @@ jobs:
         with:
           name: test-report
           path: report.xml
+
+  # Locked-environment check (mirrors remote_handler): uv.lock must match
+  # pyproject.toml, and the exact locked env must install and pass the suite.
+  # relock.yml refreshes the lock weekly via PR.
+  uv-lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # The locked env pulls CUDA wheels (torch, jax); make room.
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - name: Check uv.lock is up to date
+        run: uv lock --check
+      - name: Install locked environment
+        run: uv sync --frozen --extra all
+      - name: Smoke tests
+        run: |
+          uv run --frozen --no-sync python -c "
+          import jaxrens_al, remote_handler, jaxrens, alviz, torch_sim
+          from jaxrens_al.run.sampler import JaxrensNSSampler
+          print('jaxrens_al', jaxrens_al.__version__)
+          "
+          uv run --frozen --no-sync pytest -q -p no:cacheprovider
