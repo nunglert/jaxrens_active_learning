@@ -1893,8 +1893,8 @@ wheels = [
 
 [[package]]
 name = "jaxrens"
-version = "0.8.0"
-source = { git = "https://github.com/nunglert/jaxrens.git?rev=v0.8.0#2daab0b6752a6c4a517c16d9c09cf78e237bce47" }
+version = "0.8.1.dev26+g12f83238d"
+source = { git = "https://github.com/nunglert/jaxrens.git?rev=main#12f83238d2e8cad9b0113ee24a3abc30eec24296" }
 dependencies = [
     { name = "ase" },
     { name = "h5py" },
@@ -1911,7 +1911,9 @@ jaxmd = [
     { name = "jax-md" },
 ]
 mace = [
+    { name = "jax" },
     { name = "mace-jax", extra = ["jax-cuda12", "torch-cuda12"] },
+    { name = "torch" },
 ]
 nequix = [
     { name = "nequix" },
@@ -1962,7 +1964,7 @@ run = [
 requires-dist = [
     { name = "alviz", git = "https://github.com/nunglert/alviz.git?rev=main" },
     { name = "ase" },
-    { name = "jaxrens", extras = ["jaxmd", "mace", "nequix", "neuralil"], marker = "extra == 'run'", git = "https://github.com/nunglert/jaxrens.git?rev=v0.8.0" },
+    { name = "jaxrens", extras = ["jaxmd", "mace", "nequix", "neuralil"], marker = "extra == 'run'", git = "https://github.com/nunglert/jaxrens.git?rev=main" },
     { name = "jaxrens-active-learning", extras = ["dev", "refdb", "run"], marker = "extra == 'all'" },
     { name = "mp-api", marker = "extra == 'refdb'" },
     { name = "pre-commit", marker = "extra == 'dev'" },
@@ -1970,7 +1972,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pytest-cov", marker = "extra == 'dev'" },
     { name = "pyyaml" },
-    { name = "remote-handler", extras = ["dev", "mace-freeze", "neuralil", "quests", "steinhardt"], marker = "extra == 'run'", git = "https://github.com/Madsen-s-research-group/remote_handler.git?rev=v0.9.0" },
+    { name = "remote-handler", extras = ["dev", "mace-freeze", "neuralil", "quests", "steinhardt"], marker = "extra == 'run'", git = "https://github.com/Madsen-s-research-group/remote_handler.git?rev=main" },
     { name = "scikit-learn" },
     { name = "spglib", marker = "extra == 'run'" },
     { name = "torch-sim-atomistic", marker = "extra == 'run'", specifier = ">=0.5,<0.6" },
@@ -4190,7 +4192,7 @@ wheels = [
 [[package]]
 name = "remote-handler"
 version = "0.9.0"
-source = { git = "https://github.com/Madsen-s-research-group/remote_handler.git?rev=v0.9.0#76fe251655b877129ca63ad1a97d144050520248" }
+source = { git = "https://github.com/Madsen-s-research-group/remote_handler.git?rev=main#76fe251655b877129ca63ad1a97d144050520248" }
 dependencies = [
     { name = "ase" },
     { name = "jinja2" },
