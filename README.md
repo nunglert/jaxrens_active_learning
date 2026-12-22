@@ -55,6 +55,21 @@ The version comes from the git tag via setuptools-scm (`jaxrens-al
 --version`); it only updates on reinstall. Changes are tracked in
 [`CHANGELOG.md`](CHANGELOG.md).
 
+**Locked environment (uv)**: `uv.lock` pins the full dependency tree
+(Linux, Python 3.12-3.13):
+
+```bash
+uv sync --extra all        # create .venv from uv.lock
+uv run pytest              # run inside it
+uv lock                    # relock after editing deps in pyproject.toml
+uv lock --upgrade          # pull newer versions allowed by pyproject.toml
+```
+
+CI checks that the lock is current and that the locked env passes the suite;
+`.github/workflows/relock.yml` refreshes it weekly via PR. The `Dockerfile`
+builds either a fresh pip install (default target `verify`) or the locked
+env (`--target locked`).
+
 ## Workflow
 
 ### 1. Build a starting database
